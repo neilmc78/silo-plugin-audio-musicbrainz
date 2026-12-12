@@ -46,6 +46,15 @@ const CapabilityID = "musicbrainz"
 // library.
 const ItemType = "music"
 
+// albumItemType is the catalog type of an album. Silo's manual match and
+// refresh call a music library's sources with it rather than ItemType.
+const albumItemType = "audiobook"
+
+// servesItemType reports whether a request is about an album.
+func servesItemType(itemType string) bool {
+	return itemType == ItemType || itemType == albumItemType
+}
+
 // Global config key and fields. They must match manifest.json.
 const (
 	keyMusicBrainz = "musicbrainz"
@@ -285,7 +294,7 @@ func QueryID(query string) (kind, id string) {
 // Search answers a match search for an album.
 func (p *Provider) Search(ctx context.Context, req *pluginv1.SearchMetadataRequest) (*pluginv1.SearchMetadataResponse, error) {
 	resp := &pluginv1.SearchMetadataResponse{}
-	if req.GetItemType() != ItemType {
+	if !servesItemType(req.GetItemType()) {
 		return resp, nil
 	}
 	kind, id := "release-group", stringMap(req.GetProviderIds())[CapabilityID]
@@ -298,7 +307,7 @@ func (p *Provider) Search(ctx context.Context, req *pluginv1.SearchMetadataReque
 			return nil, providerError(err)
 		}
 		if ok {
-			resp.Results = append(resp.Results, searchResult(group))
+			resp.Results = append(resp.Results, searchResult(group, req.GetItemType()))
 		}
 		return resp, nil
 	}
@@ -312,16 +321,23 @@ func (p *Provider) Search(ctx context.Context, req *pluginv1.SearchMetadataReque
 	if err != nil {
 		return nil, providerError(err)
 	}
-	for _, group := range RankGroups(query, int(req.GetYear()), groups, maxResults) {
-		resp.Results = append(resp.Results, searchResult(group))
+	ranked := RankGroups(query, int(req.GetYear()), groups, maxResults)
+	if len(ranked) == 0 && req.GetItemType() == albumItemType {
+		// A search typed into the Match dialog need not be "album artist":
+		// show MusicBrainz's own best results. Silo checks any it picks
+		// automatically against the album, so this is for people to judge.
+		ranked = groups[:min(len(groups), maxResults)]
+	}
+	for _, group := range ranked {
+		resp.Results = append(resp.Results, searchResult(group, req.GetItemType()))
 	}
 	return resp, nil
 }
 
-func searchResult(group musicbrainz.ReleaseGroup) *pluginv1.ProviderSearchResult {
+func searchResult(group musicbrainz.ReleaseGroup, itemType string) *pluginv1.ProviderSearchResult {
 	return &pluginv1.ProviderSearchResult{
 		ProviderId:  group.ID,
-		ItemType:    ItemType,
+		ItemType:    itemType,
 		Title:       plainPunctuation(group.Title),
 		Year:        int32(group.Year()),
 		Overview:    plainPunctuation(describe(group)),
@@ -352,7 +368,7 @@ func describe(group musicbrainz.ReleaseGroup) string {
 
 // GetMetadata loads an album matched through this provider.
 func (p *Provider) GetMetadata(ctx context.Context, req *pluginv1.GetMetadataRequest) (*pluginv1.GetMetadataResponse, error) {
-	if req.GetItemType() != ItemType {
+	if !servesItemType(req.GetItemType()) {
 		return &pluginv1.GetMetadataResponse{}, nil
 	}
 	id := requestedID(req.GetProviderId(), req.GetProviderIds())
@@ -367,6 +383,7 @@ func (p *Provider) GetMetadata(ctx context.Context, req *pluginv1.GetMetadataReq
 		return nil, providerError(err)
 	}
 	item := albumItem(group)
+	item.ItemType = req.GetItemType()
 	if cover, ok, err := p.covers.Front(ctx, group.ID); err != nil {
 		p.logger.WarnContext(ctx, "cover art lookup failed", "release_group", group.ID, "error", err)
 	} else if ok {
@@ -415,7 +432,7 @@ func (p *Provider) artistFanart(ctx context.Context, adb AudioDB, group musicbra
 // backdrop.
 func (p *Provider) GetImages(ctx context.Context, req *pluginv1.GetImagesRequest) (*pluginv1.GetImagesResponse, error) {
 	resp := &pluginv1.GetImagesResponse{}
-	if req.GetItemType() != ItemType || req.SeasonNumber != nil {
+	if !servesItemType(req.GetItemType()) || req.SeasonNumber != nil {
 		return resp, nil
 	}
 	id := requestedID(req.GetProviderId(), req.GetProviderIds())

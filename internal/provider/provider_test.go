@@ -199,7 +199,7 @@ func TestSearchByTextReturnsRankedGroups(t *testing.T) {
 
 func TestSearchIgnoresOtherContentLevels(t *testing.T) {
 	mb := &fakeMB{search: []musicbrainz.ReleaseGroup{bridge}}
-	resp, err := newTestProvider(mb, nil).Search(t.Context(), &pluginv1.SearchMetadataRequest{Query: "Bridge", ItemType: "audiobook"})
+	resp, err := newTestProvider(mb, nil).Search(t.Context(), &pluginv1.SearchMetadataRequest{Query: "Bridge", ItemType: "movie"})
 	if err != nil || len(resp.GetResults()) != 0 || len(mb.queries) != 0 {
 		t.Fatalf("results=%d queries=%d err=%v, want no search outside music", len(resp.GetResults()), len(mb.queries), err)
 	}
@@ -307,5 +307,25 @@ func TestNamesAndTitlesUsePlainPunctuation(t *testing.T) {
 	item := albumItem(g)
 	if item.GetTitle() != "Appetite for Destruction - Don't Cry" || item.GetPeople()[0].GetName() != "Guns N' Roses" {
 		t.Fatalf("title=%q artist=%q", item.GetTitle(), item.GetPeople()[0].GetName())
+	}
+}
+
+func TestManualSearchShowsMusicBrainzResultsWhenNothingRanks(t *testing.T) {
+	mb := &fakeMB{search: []musicbrainz.ReleaseGroup{bridge}, groups: map[string]musicbrainz.ReleaseGroup{bridgeID: bridge}}
+	p := newTestProvider(mb, nil)
+	// The enricher's "album artist" search keeps only groups that fit it.
+	resp, err := p.Search(t.Context(), &pluginv1.SearchMetadataRequest{Query: "troubled simon", ItemType: ItemType})
+	if err != nil || len(resp.GetResults()) != 0 {
+		t.Fatalf("music search: results=%d err=%v, want none", len(resp.GetResults()), err)
+	}
+	// The Match dialog searches an album as an audiobook item and shows
+	// MusicBrainz's own results for a person to pick from.
+	resp, err = p.Search(t.Context(), &pluginv1.SearchMetadataRequest{Query: "troubled simon", ItemType: "audiobook"})
+	if err != nil || len(resp.GetResults()) != 1 || resp.GetResults()[0].GetItemType() != "audiobook" {
+		t.Fatalf("match search: results=%v err=%v, want the MusicBrainz result", resp.GetResults(), err)
+	}
+	meta, err := p.GetMetadata(t.Context(), &pluginv1.GetMetadataRequest{ItemType: "audiobook", ProviderId: bridgeID})
+	if err != nil || meta.GetItem().GetTitle() != "Bridge Over Troubled Water" || meta.GetItem().GetItemType() != "audiobook" {
+		t.Fatalf("GetMetadata as an audiobook item: %v, %v", meta.GetItem(), err)
 	}
 }
