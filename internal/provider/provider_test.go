@@ -298,3 +298,14 @@ func TestParseConfigRejectsWrongTypes(t *testing.T) {
 		t.Fatalf("defaults = %+v, %v; want TheAudioDB on", cfg, err)
 	}
 }
+
+func TestNamesAndTitlesUsePlainPunctuation(t *testing.T) {
+	g := musicbrainz.ReleaseGroup{
+		ID: bridgeID, Title: "Appetite for Destruction \u2013 Don\u2019t Cry",
+		ArtistCredit: []musicbrainz.ArtistCredit{credit("Guns N\u2019 Roses", "g", "")},
+	}
+	item := albumItem(g)
+	if item.GetTitle() != "Appetite for Destruction - Don't Cry" || item.GetPeople()[0].GetName() != "Guns N' Roses" {
+		t.Fatalf("title=%q artist=%q", item.GetTitle(), item.GetPeople()[0].GetName())
+	}
+}

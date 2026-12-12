@@ -98,3 +98,21 @@ func TestRequestsAreSpacedOut(t *testing.T) {
 		t.Fatalf("three requests took %v, want at least two 50ms gaps", elapsed)
 	}
 }
+
+func TestThrottledRequestsAreRetried(t *testing.T) {
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls++
+		if calls < 3 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = w.Write([]byte(`{"release-groups":[{"id":"x","title":"T"}]}`))
+	}))
+	defer srv.Close()
+	c := New("Test/1.0").WithBaseURL(srv.URL, time.Millisecond)
+	groups, err := c.SearchReleaseGroups(t.Context(), "x", 1)
+	if err != nil || len(groups) != 1 || calls != 3 {
+		t.Fatalf("groups=%d calls=%d err=%v, want success on the third try", len(groups), calls, err)
+	}
+}

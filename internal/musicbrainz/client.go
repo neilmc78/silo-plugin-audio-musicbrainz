@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -84,38 +85,73 @@ func (c *Client) wait(ctx context.Context) error {
 	return nil
 }
 
+// throttleRetries is how many times a refused request is retried, waiting
+// longer each time, before the caller is told to back off.
+const throttleRetries = 3
+
 func (c *Client) get(ctx context.Context, path string, query url.Values, out any) error {
-	if err := c.wait(ctx); err != nil {
-		return err
-	}
 	if query == nil {
 		query = url.Values{}
 	}
 	query.Set("fmt", "json")
+	backoff := 2 * c.interval
+	for attempt := 0; ; attempt++ {
+		retryAfter, err := c.getOnce(ctx, path, query, out)
+		if !errors.Is(err, ErrThrottled) || attempt == throttleRetries {
+			return err
+		}
+		// MusicBrainz refuses bursts across all its clients as well as ours,
+		// so a refusal is usually over in a second or two.
+		wait := max(backoff, retryAfter)
+		backoff *= 2
+		c.mu.Lock()
+		if next := time.Now().Add(wait); next.After(c.next) {
+			c.next = next
+		}
+		c.mu.Unlock()
+	}
+}
+
+// getOnce sends one request. A throttled request returns the wait the server
+// asked for, if any.
+func (c *Client) getOnce(ctx context.Context, path string, query url.Values, out any) (time.Duration, error) {
+	if err := c.wait(ctx); err != nil {
+		return 0, err
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/"+path+"?"+query.Encode(), nil)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	req.Header.Set("User-Agent", c.userAgent)
 	req.Header.Set("Accept", "application/json")
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return fmt.Errorf("musicbrainz %s: %w", path, err)
+		return 0, fmt.Errorf("musicbrainz %s: %w", path, err)
 	}
 	defer resp.Body.Close()
 	switch {
 	case resp.StatusCode == http.StatusNotFound:
-		return ErrNotFound
+		return 0, ErrNotFound
 	case resp.StatusCode == http.StatusServiceUnavailable || resp.StatusCode == http.StatusTooManyRequests:
-		return ErrThrottled
+		return retryAfter(resp.Header.Get("Retry-After")), ErrThrottled
 	case resp.StatusCode != http.StatusOK:
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return fmt.Errorf("musicbrainz %s: HTTP %d: %s", path, resp.StatusCode, strings.TrimSpace(string(body)))
+		return 0, fmt.Errorf("musicbrainz %s: HTTP %d: %s", path, resp.StatusCode, strings.TrimSpace(string(body)))
 	}
 	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
-		return fmt.Errorf("musicbrainz %s: decoding response: %w", path, err)
+		return 0, fmt.Errorf("musicbrainz %s: decoding response: %w", path, err)
 	}
-	return nil
+	return 0, nil
+}
+
+// retryAfter reads a Retry-After header in seconds, capped so one refusal
+// cannot hold a request for long.
+func retryAfter(header string) time.Duration {
+	seconds, err := strconv.Atoi(strings.TrimSpace(header))
+	if err != nil || seconds <= 0 {
+		return 0
+	}
+	return min(time.Duration(seconds)*time.Second, 10*time.Second)
 }
 
 // Artist is the artist half of an artist credit.

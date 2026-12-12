@@ -58,7 +58,7 @@ const (
 	maxResults   = 5
 	maxGenres    = 5
 	cacheTTL     = 24 * time.Hour
-	throttleWait = time.Minute
+	throttleWait = 30 * time.Second
 )
 
 var (
@@ -313,9 +313,9 @@ func searchResult(group musicbrainz.ReleaseGroup) *pluginv1.ProviderSearchResult
 	return &pluginv1.ProviderSearchResult{
 		ProviderId:  group.ID,
 		ItemType:    ItemType,
-		Title:       group.Title,
+		Title:       plainPunctuation(group.Title),
 		Year:        int32(group.Year()),
-		Overview:    describe(group),
+		Overview:    plainPunctuation(describe(group)),
 		ProviderIds: providerIDs(group.ID),
 		// The archive redirects to the image; a group without a cover
 		// shows no thumbnail in the Match dialog.
@@ -437,7 +437,7 @@ func albumItem(group musicbrainz.ReleaseGroup) *pluginv1.MetadataItem {
 	item := &pluginv1.MetadataItem{
 		ProviderId:  group.ID,
 		ItemType:    ItemType,
-		Title:       group.Title,
+		Title:       plainPunctuation(group.Title),
 		Year:        int32(group.Year()),
 		ProviderIds: providerIDs(group.ID),
 		Genres:      Genres(group),
@@ -454,9 +454,25 @@ func albumItem(group musicbrainz.ReleaseGroup) *pluginv1.MetadataItem {
 		if name == "" {
 			continue
 		}
-		item.People = append(item.People, &pluginv1.PersonRecord{Name: name, Kind: "author", SortOrder: int32(i)})
+		item.People = append(item.People, &pluginv1.PersonRecord{Name: plainPunctuation(name), Kind: "author", SortOrder: int32(i)})
 	}
 	return item
+}
+
+// typographic maps MusicBrainz's typographic punctuation to the plain
+// characters tags use.
+var typographic = strings.NewReplacer(
+	"\u2018", "'", "\u2019", "'", "\u201B", "'", "\u2032", "'",
+	"\u201C", `"`, "\u201D", `"`, "\u2033", `"`,
+	"\u2010", "-", "\u2011", "-", "\u2012", "-", "\u2013", "-",
+	"\u2026", "...",
+)
+
+// plainPunctuation spells names and titles as tags do. MusicBrainz writes
+// "Guns N\u2019 Roses" where files say "Guns N' Roses"; Silo keys artists by
+// name, so the curly form would split one artist into two.
+func plainPunctuation(s string) string {
+	return typographic.Replace(s)
 }
 
 // Genres returns the group's most-voted genres, falling back to its most
