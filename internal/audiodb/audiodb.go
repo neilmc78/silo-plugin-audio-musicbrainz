@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -22,17 +23,29 @@ const DefaultKey = "123"
 
 // Client calls TheAudioDB.
 type Client struct {
-	baseURL string
-	key     string
-	http    *http.Client
+	baseURL  string
+	key      string
+	http     *http.Client
+	interval time.Duration
+
+	mu   sync.Mutex
+	next time.Time
 }
+
+// freeInterval keeps the free key under TheAudioDB's 30 requests a minute.
+const freeInterval = 2 * time.Second
 
 // New returns a client using key, or the free v1 key when key is empty.
 func New(key string) *Client {
 	if strings.TrimSpace(key) == "" {
 		key = DefaultKey
 	}
-	return &Client{baseURL: DefaultBaseURL, key: strings.TrimSpace(key), http: &http.Client{Timeout: 15 * time.Second}}
+	key = strings.TrimSpace(key)
+	c := &Client{baseURL: DefaultBaseURL, key: key, http: &http.Client{Timeout: 15 * time.Second}}
+	if key == DefaultKey {
+		c.interval = freeInterval
+	}
+	return c
 }
 
 // WithBaseURL points the client at another server, such as a test server.
@@ -55,7 +68,33 @@ type Artist struct {
 	Biography string `json:"strBiographyEN"`
 }
 
+// wait holds a request until the free key's pace allows it.
+func (c *Client) wait(ctx context.Context) error {
+	c.mu.Lock()
+	now := time.Now()
+	at := now
+	if c.next.After(now) {
+		at = c.next
+	}
+	c.next = at.Add(c.interval)
+	c.mu.Unlock()
+	if at.Equal(now) {
+		return nil
+	}
+	timer := time.NewTimer(at.Sub(now))
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
+
 func (c *Client) get(ctx context.Context, endpoint string, query url.Values, out any) error {
+	if err := c.wait(ctx); err != nil {
+		return err
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/"+url.PathEscape(c.key)+"/"+endpoint+"?"+query.Encode(), nil)
 	if err != nil {
 		return err
