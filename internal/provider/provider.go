@@ -73,7 +73,7 @@ var (
 type Config struct {
 	// AudioDB turns on TheAudioDB descriptions, labels and fan art.
 	AudioDB bool
-	// AudioDBKey is a TheAudioDB API key; empty uses the public test key.
+	// AudioDBKey is a TheAudioDB API key; empty uses the free v1 key.
 	AudioDBKey string
 }
 
