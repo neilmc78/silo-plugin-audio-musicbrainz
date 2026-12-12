@@ -471,11 +471,13 @@ func albumItem(group musicbrainz.ReleaseGroup) *pluginv1.MetadataItem {
 	if len(group.FirstReleaseDate) == len("2006-01-02") {
 		item.ReleaseDate = group.FirstReleaseDate
 	}
-	// Silo files album artists as the item's authors.
+	// Silo files album artists as the item's authors, under the artist's own
+	// name: The Fat of the Land credits "Prodigy", but the album belongs with
+	// the rest of The Prodigy's.
 	for i, credit := range group.ArtistCredit {
-		name := strings.TrimSpace(credit.Name)
+		name := strings.TrimSpace(credit.Artist.Name)
 		if name == "" {
-			name = strings.TrimSpace(credit.Artist.Name)
+			name = strings.TrimSpace(credit.Name)
 		}
 		if name == "" {
 			continue
