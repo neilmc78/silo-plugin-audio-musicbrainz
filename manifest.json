@@ -1,0 +1,72 @@
+{
+  "plugin_id": "neilmc78.metadata.musicbrainz",
+  "version": "1.0.0",
+  "checksum": "__CHECKSUM__",
+  "silo_api_version": "v1",
+  "category": "Metadata",
+  "presentation": {
+    "display_name": "MusicBrainz Metadata",
+    "summary": "Matches albums in music libraries to MusicBrainz, with covers from the Cover Art Archive and descriptions from TheAudioDB.",
+    "description_markdown": "Each album folder in a **music** library is matched to a MusicBrainz release group by its album title and album artist, read from the files' tags. The match fills in the album's title, release year, genres and credited artists, and a cover from the Cover Art Archive when the folder has none of its own.\n\nWith **TheAudioDB** on, albums also get a description and record label, and the artist's fan art as a backdrop.\n\nTo fix a wrong match, paste a MusicBrainz link or ID into the Match dialog: a release group or a release (the ID MusicBrainz Picard writes as `MUSICBRAINZ_ALBUMID`).\n\nMusicBrainz allows one request a second, so a large library takes a while to match the first time.",
+    "setup_markdown": "1. Install the plugin. It needs no account or key.\n2. Open the music library's settings and check **MusicBrainz** is enabled at the **Music** level of its metadata sources.\n3. Optionally turn off **TheAudioDB**, or paste your own TheAudioDB key; the public test key is used otherwise.",
+    "homepage_url": "https://github.com/neilmc78/silo-plugin-audio-musicbrainz",
+    "source_url": "https://github.com/neilmc78/silo-plugin-audio-musicbrainz",
+    "support_url": "https://github.com/neilmc78/silo-plugin-audio-musicbrainz/issues",
+    "changelog_url": "https://github.com/neilmc78/silo-plugin-audio-musicbrainz/releases",
+    "publisher_name": "neilmc78",
+    "publisher_url": "https://github.com/neilmc78",
+    "license_spdx": "AGPL-3.0-or-later"
+  },
+  "supported_platforms": [
+    {
+      "os": "linux",
+      "arch": "amd64"
+    },
+    {
+      "os": "linux",
+      "arch": "arm64"
+    }
+  ],
+  "capabilities": [
+    {
+      "type": "metadata_provider.v1",
+      "id": "musicbrainz",
+      "display_name": "MusicBrainz",
+      "description": "Albums in music libraries.",
+      "metadata": {
+        "default_priority": {
+          "music": 95
+        }
+      }
+    }
+  ],
+  "global_config_schema": [
+    {
+      "key": "musicbrainz",
+      "title": "MusicBrainz",
+      "description": "Extra album details from TheAudioDB.",
+      "json_schema": "{\"type\":\"object\",\"properties\":{\"audiodb\":{\"type\":\"boolean\"},\"audiodb_key\":{\"type\":\"string\",\"writeOnly\":true}},\"additionalProperties\":false}",
+      "required": false,
+      "admin_form": {
+        "submit_label": "Save MusicBrainz settings",
+        "fields": [
+          {
+            "key": "audiodb",
+            "label": "TheAudioDB",
+            "description": "Add album descriptions, record labels and artist fan art from TheAudioDB.",
+            "control": "ADMIN_FORM_CONTROL_SWITCH",
+            "default_value": true
+          },
+          {
+            "key": "audiodb_key",
+            "label": "TheAudioDB key",
+            "description": "Your TheAudioDB API key. Empty uses the public test key. Stored encrypted.",
+            "control": "ADMIN_FORM_CONTROL_PASSWORD",
+            "secret": true,
+            "required": false
+          }
+        ]
+      }
+    }
+  ]
+}
