@@ -116,3 +116,26 @@ func TestThrottledRequestsAreRetried(t *testing.T) {
 		t.Fatalf("groups=%d calls=%d err=%v, want success on the third try", len(groups), calls, err)
 	}
 }
+
+func TestDroppedConnectionsAreRetried(t *testing.T) {
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls++
+		if calls == 1 {
+			// Drop the connection without answering, as MusicBrainz does.
+			conn, _, _ := w.(http.Hijacker).Hijack()
+			_ = conn.Close()
+			return
+		}
+		_, _ = w.Write([]byte(`{"release-groups":[]}`))
+	}))
+	defer srv.Close()
+	c := New("Test/1.0").WithBaseURL(srv.URL, time.Millisecond)
+	if _, err := c.SearchReleaseGroups(t.Context(), "x", 1); err != nil || calls != 2 {
+		t.Fatalf("calls=%d err=%v, want success on the second try", calls, err)
+	}
+	srv.Close()
+	if _, err := c.SearchReleaseGroups(t.Context(), "x", 1); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("err = %v, want ErrUnavailable once retries run out", err)
+	}
+}

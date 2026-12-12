@@ -32,6 +32,10 @@ var (
 	// ErrThrottled means MusicBrainz refused the request for going too fast
 	// (HTTP 503) and the caller should back off.
 	ErrThrottled = errors.New("musicbrainz: rate limited")
+	// ErrUnavailable means MusicBrainz could not be reached or dropped the
+	// connection, which it also does to clients it thinks are going too
+	// fast. The caller should try again later.
+	ErrUnavailable = errors.New("musicbrainz: unavailable")
 )
 
 // Client calls the MusicBrainz web service.
@@ -97,11 +101,13 @@ func (c *Client) get(ctx context.Context, path string, query url.Values, out any
 	backoff := 2 * c.interval
 	for attempt := 0; ; attempt++ {
 		retryAfter, err := c.getOnce(ctx, path, query, out)
-		if !errors.Is(err, ErrThrottled) || attempt == throttleRetries {
+		retryable := errors.Is(err, ErrThrottled) || errors.Is(err, ErrUnavailable)
+		if !retryable || attempt == throttleRetries || ctx.Err() != nil {
 			return err
 		}
 		// MusicBrainz refuses bursts across all its clients as well as ours,
-		// so a refusal is usually over in a second or two.
+		// and resets connections under load, so either is usually over in a
+		// second or two.
 		wait := max(backoff, retryAfter)
 		backoff *= 2
 		c.mu.Lock()
@@ -126,7 +132,10 @@ func (c *Client) getOnce(ctx context.Context, path string, query url.Values, out
 	req.Header.Set("Accept", "application/json")
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return 0, fmt.Errorf("musicbrainz %s: %w", path, err)
+		if ctx.Err() != nil {
+			return 0, ctx.Err()
+		}
+		return 0, fmt.Errorf("%w: %s: %v", ErrUnavailable, path, err)
 	}
 	defer resp.Body.Close()
 	switch {
@@ -134,11 +143,17 @@ func (c *Client) getOnce(ctx context.Context, path string, query url.Values, out
 		return 0, ErrNotFound
 	case resp.StatusCode == http.StatusServiceUnavailable || resp.StatusCode == http.StatusTooManyRequests:
 		return retryAfter(resp.Header.Get("Retry-After")), ErrThrottled
+	case resp.StatusCode >= 500:
+		return 0, fmt.Errorf("%w: %s: HTTP %d", ErrUnavailable, path, resp.StatusCode)
 	case resp.StatusCode != http.StatusOK:
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 		return 0, fmt.Errorf("musicbrainz %s: HTTP %d: %s", path, resp.StatusCode, strings.TrimSpace(string(body)))
 	}
 	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
+		if ctx.Err() == nil && !isSyntaxError(err) {
+			// The connection dropped mid-body.
+			return 0, fmt.Errorf("%w: %s: %v", ErrUnavailable, path, err)
+		}
 		return 0, fmt.Errorf("musicbrainz %s: decoding response: %w", path, err)
 	}
 	return 0, nil
@@ -261,4 +276,11 @@ func (c *Client) ReleaseGroupOfRelease(ctx context.Context, releaseID string) (s
 		return "", ErrNotFound
 	}
 	return out.ReleaseGroup.ID, nil
+}
+
+// isSyntaxError tells a malformed body from one cut off by the network.
+func isSyntaxError(err error) bool {
+	var syntax *json.SyntaxError
+	var typeErr *json.UnmarshalTypeError
+	return errors.As(err, &syntax) || errors.As(err, &typeErr)
 }

@@ -197,9 +197,18 @@ func (p *Provider) theAudioDB() AudioDB {
 }
 
 // providerError turns client errors into the gRPC status Silo expects: a
-// throttled MusicBrainz becomes ResourceExhausted with a retry delay, so
-// Silo pauses the provider instead of failing items.
+// throttled MusicBrainz becomes ResourceExhausted and an unreachable one
+// Unavailable, both with a retry delay, so Silo retries the album later
+// instead of failing it.
 func providerError(err error) error {
+	if errors.Is(err, musicbrainz.ErrUnavailable) {
+		st, detailErr := status.New(codes.Unavailable, "musicbrainz unreachable: "+err.Error()).
+			WithDetails(&errdetails.RetryInfo{RetryDelay: durationpb.New(throttleWait)})
+		if detailErr != nil {
+			return status.Error(codes.Unavailable, err.Error())
+		}
+		return st.Err()
+	}
 	if errors.Is(err, musicbrainz.ErrThrottled) {
 		st, detailErr := status.New(codes.ResourceExhausted, "musicbrainz rate limit reached").
 			WithDetails(&errdetails.RetryInfo{RetryDelay: durationpb.New(throttleWait)})
