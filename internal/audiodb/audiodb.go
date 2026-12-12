@@ -16,8 +16,9 @@ import (
 // DefaultBaseURL is TheAudioDB's v1 JSON API root, before the key.
 const DefaultBaseURL = "https://www.theaudiodb.com/api/v1/json"
 
-// DefaultKey is TheAudioDB's public test key.
-const DefaultKey = "2"
+// DefaultKey is TheAudioDB's free v1 key. The plugin uses only the free
+// v1 API; v2 needs a paid key.
+const DefaultKey = "123"
 
 // Client calls TheAudioDB.
 type Client struct {
@@ -26,7 +27,7 @@ type Client struct {
 	http    *http.Client
 }
 
-// New returns a client using key, or the public test key when key is empty.
+// New returns a client using key, or the free v1 key when key is empty.
 func New(key string) *Client {
 	if strings.TrimSpace(key) == "" {
 		key = DefaultKey

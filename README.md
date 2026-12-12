@@ -29,7 +29,7 @@ The folder name does not matter. Silo reads the album title from the `album` tag
 | Setting | Default | What it does |
 |---|---|---|
 | TheAudioDB | On | Adds album descriptions, record labels and the artist's fan art as the album backdrop. |
-| TheAudioDB key | Public test key | Your own TheAudioDB key, if you have one. |
+| TheAudioDB key | Free key (`123`) | Your own TheAudioDB key, if you have one. The plugin uses only the free v1 API. |
 
 ## Building
 
