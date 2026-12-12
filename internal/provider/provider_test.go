@@ -153,14 +153,31 @@ func TestRankGroupsFallsBackToTitleOnlyMatches(t *testing.T) {
 	}
 }
 
-func TestLuceneQuerySearchesTitleAndArtist(t *testing.T) {
-	got := LuceneQuery(`Bridge "Over" Troubled Water: Simon & Garfunkel`)
-	want := "releasegroup:(bridge over troubled water simon and garfunkel) OR artist:(bridge over troubled water simon and garfunkel)"
+func TestLuceneQueryTriesEachTitleArtistSplit(t *testing.T) {
+	got := LuceneQuery("Bad: Michael Jackson")
+	want := `(releasegroup:"bad" AND artist:"michael jackson") OR (releasegroup:"michael jackson" AND artist:"bad") OR ` +
+		`(releasegroup:"bad michael" AND artist:"jackson") OR (releasegroup:"jackson" AND artist:"bad michael") OR ` +
+		`releasegroup:(bad michael jackson)`
 	if got != want {
 		t.Fatalf("LuceneQuery = %q, want %q", got, want)
 	}
+	if got := LuceneQuery("Thriller"); got != "releasegroup:(thriller)" {
+		t.Fatalf("a one-word query searches the title: %q", got)
+	}
 	if LuceneQuery(" !? ") != "" {
 		t.Fatal("a query with no words must not search")
+	}
+}
+
+func TestRankGroupsTakesTheArtistTypedFirst(t *testing.T) {
+	credit := []musicbrainz.ArtistCredit{{Name: "Michael Jackson"}}
+	bad := musicbrainz.ReleaseGroup{ID: "bad", Title: "Bad", PrimaryType: "Album", ArtistCredit: credit}
+	comp := musicbrainz.ReleaseGroup{ID: "comp", Title: "Michael Jackson", PrimaryType: "Album", SecondaryTypes: []string{"Compilation"}, ArtistCredit: credit}
+	for _, query := range []string{"Michael Jackson Bad", "Bad Michael Jackson"} {
+		got := RankGroups(query, 0, []musicbrainz.ReleaseGroup{comp, bad}, 5)
+		if len(got) != 1 || got[0].ID != "bad" {
+			t.Fatalf("%q ranked %+v, want only Bad", query, got)
+		}
 	}
 }
 

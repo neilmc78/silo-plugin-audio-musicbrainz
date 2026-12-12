@@ -66,18 +66,35 @@ func withoutBrackets(s string) string {
 	return strings.TrimSpace(bracketPattern.ReplaceAllString(s, ""))
 }
 
-// LuceneQuery turns Silo's "album artist" query into a release group search
-// that lets each word match either the title or the credit, so MusicBrainz
-// ranks groups matching on both highest. It returns "" for a query with no
-// words.
+// LuceneQuery turns Silo's free-text query into a release group search.
+// Silo writes "album artist", and people typing into the Match dialog write
+// either order, so the query names each way of splitting the words into a
+// title and a credit, in both orders, as a phrase pair: "Bad Michael
+// Jackson" asks for a group titled "bad" by "michael jackson", among others.
+// The plain word search stays last, for a query that is the title alone. It
+// returns "" for a query with no words.
 func LuceneQuery(query string) string {
 	words := strings.Fields(normalize(query))
 	if len(words) == 0 {
 		return ""
 	}
+	var clauses []string
+	pair := func(title, artist []string) string {
+		return `(releasegroup:"` + strings.Join(title, " ") + `" AND artist:"` + strings.Join(artist, " ") + `")`
+	}
+	if len(words) <= maxSplitWords {
+		for i := 1; i < len(words); i++ {
+			clauses = append(clauses, pair(words[:i], words[i:]), pair(words[i:], words[:i]))
+		}
+	}
 	terms := strings.Join(words, " ")
-	return "releasegroup:(" + terms + ") OR artist:(" + terms + ")"
+	clauses = append(clauses, "releasegroup:("+terms+")")
+	return strings.Join(clauses, " OR ")
 }
+
+// maxSplitWords bounds the title/credit splits a query is tried as; a longer
+// query searches its words alone.
+const maxSplitWords = 12
 
 // matchStrength says how well a release group explains the query.
 func matchStrength(query string, group musicbrainz.ReleaseGroup) int {
@@ -96,7 +113,7 @@ func matchStrength(query string, group musicbrainz.ReleaseGroup) int {
 
 func strength(query, title, credit string) int {
 	switch {
-	case credit != "" && query == title+" "+credit:
+	case credit != "" && (query == title+" "+credit || query == credit+" "+title):
 		return matchExact
 	case query == title:
 		return matchTitle
@@ -106,6 +123,12 @@ func strength(query, title, credit string) int {
 			return matchTitleArtist
 		}
 		return matchTitlePrefix
+	case credit != "" && strings.HasSuffix(query, " "+title):
+		// "Michael Jackson Bad": the artist typed first.
+		rest := strings.TrimSuffix(query, " "+title)
+		if strings.Contains(rest, credit) || strings.Contains(credit, rest) {
+			return matchTitleArtist
+		}
 	}
 	return matchNone
 }
