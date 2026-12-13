@@ -40,8 +40,11 @@ type fakeMB struct {
 	releases map[string]string
 	search   []musicbrainz.ReleaseGroup
 	err      error
-	queries  []string
-	lookups  int
+	// discovery
+	artists     []musicbrainz.ArtistMatch
+	discography map[string][]musicbrainz.ReleaseGroup
+	queries     []string
+	lookups     int
 }
 
 func (f *fakeMB) SearchReleaseGroups(_ context.Context, query string, _ int) ([]musicbrainz.ReleaseGroup, error) {
@@ -59,6 +62,14 @@ func (f *fakeMB) ReleaseGroup(_ context.Context, id string) (musicbrainz.Release
 		return musicbrainz.ReleaseGroup{}, musicbrainz.ErrNotFound
 	}
 	return g, nil
+}
+
+func (f *fakeMB) SearchArtists(_ context.Context, name string, _ int) ([]musicbrainz.ArtistMatch, error) {
+	return f.artists, f.err
+}
+
+func (f *fakeMB) ArtistReleaseGroups(_ context.Context, artistID string, _ int) ([]musicbrainz.ReleaseGroup, error) {
+	return f.discography[artistID], f.err
 }
 
 func (f *fakeMB) ReleaseGroupOfRelease(_ context.Context, id string) (string, error) {

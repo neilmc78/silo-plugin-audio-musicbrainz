@@ -118,6 +118,8 @@ type MusicBrainz interface {
 	SearchReleaseGroups(ctx context.Context, query string, limit int) ([]musicbrainz.ReleaseGroup, error)
 	ReleaseGroup(ctx context.Context, id string) (musicbrainz.ReleaseGroup, error)
 	ReleaseGroupOfRelease(ctx context.Context, releaseID string) (string, error)
+	SearchArtists(ctx context.Context, name string, limit int) ([]musicbrainz.ArtistMatch, error)
+	ArtistReleaseGroups(ctx context.Context, artistID string, limit int) ([]musicbrainz.ReleaseGroup, error)
 }
 
 // CoverArt is what the provider needs from the Cover Art Archive client.
@@ -296,6 +298,9 @@ func (p *Provider) Search(ctx context.Context, req *pluginv1.SearchMetadataReque
 	resp := &pluginv1.SearchMetadataResponse{}
 	if !servesItemType(req.GetItemType()) {
 		return resp, nil
+	}
+	if stringMap(req.GetProviderIds())[discoverKey] == discoverAlbums {
+		return p.discover(ctx, req)
 	}
 	kind, id := "release-group", stringMap(req.GetProviderIds())[CapabilityID]
 	if !mbidPattern.MatchString(id) {

@@ -193,16 +193,19 @@ type Genre struct {
 
 // ReleaseGroup is an album, single or EP across all its releases.
 type ReleaseGroup struct {
-	ID               string         `json:"id"`
-	Title            string         `json:"title"`
-	PrimaryType      string         `json:"primary-type"`
-	SecondaryTypes   []string       `json:"secondary-types"`
-	FirstReleaseDate string         `json:"first-release-date"`
-	Disambiguation   string         `json:"disambiguation"`
-	Score            int            `json:"score"`
-	ArtistCredit     []ArtistCredit `json:"artist-credit"`
-	Genres           []Genre        `json:"genres"`
-	Tags             []Genre        `json:"tags"`
+	ID               string   `json:"id"`
+	Title            string   `json:"title"`
+	PrimaryType      string   `json:"primary-type"`
+	SecondaryTypes   []string `json:"secondary-types"`
+	FirstReleaseDate string   `json:"first-release-date"`
+	Disambiguation   string   `json:"disambiguation"`
+	Score            int      `json:"score"`
+	// Count is how many releases (editions) the group has, in search
+	// results: a rough measure of how well known the album is.
+	Count        int            `json:"count"`
+	ArtistCredit []ArtistCredit `json:"artist-credit"`
+	Genres       []Genre        `json:"genres"`
+	Tags         []Genre        `json:"tags"`
 }
 
 // Year is the year of the group's first release, or 0.
@@ -242,6 +245,45 @@ func (c *Client) SearchReleaseGroups(ctx context.Context, query string, limit in
 		ReleaseGroups []ReleaseGroup `json:"release-groups"`
 	}
 	q := url.Values{"query": {query}, "limit": {fmt.Sprint(limit)}}
+	if err := c.get(ctx, "release-group", q, &out); err != nil {
+		return nil, err
+	}
+	return out.ReleaseGroups, nil
+}
+
+// ArtistMatch is one artist search result.
+type ArtistMatch struct {
+	ID             string `json:"id"`
+	Name           string `json:"name"`
+	SortName       string `json:"sort-name"`
+	Score          int    `json:"score"`
+	Disambiguation string `json:"disambiguation"`
+}
+
+// SearchArtists searches the artist index by name.
+func (c *Client) SearchArtists(ctx context.Context, name string, limit int) ([]ArtistMatch, error) {
+	var out struct {
+		Artists []ArtistMatch `json:"artists"`
+	}
+	q := url.Values{"query": {`artist:"` + strings.ReplaceAll(name, `"`, ``) + `"`}, "limit": {fmt.Sprint(limit)}}
+	if err := c.get(ctx, "artist", q, &out); err != nil {
+		return nil, err
+	}
+	return out.Artists, nil
+}
+
+// ArtistReleaseGroups lists an artist's albums and EPs, at most limit of them
+// (https://musicbrainz.org/doc/MusicBrainz_API#Browse).
+func (c *Client) ArtistReleaseGroups(ctx context.Context, artistID string, limit int) ([]ReleaseGroup, error) {
+	var out struct {
+		ReleaseGroups []ReleaseGroup `json:"release-groups"`
+	}
+	q := url.Values{
+		"artist": {artistID},
+		"type":   {"album|ep"},
+		"inc":    {"artist-credits"},
+		"limit":  {fmt.Sprint(limit)},
+	}
 	if err := c.get(ctx, "release-group", q, &out); err != nil {
 		return nil, err
 	}
