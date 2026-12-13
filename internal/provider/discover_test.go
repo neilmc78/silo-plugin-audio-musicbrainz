@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"strings"
 	"testing"
 
 	pluginv1 "github.com/Silo-Server/silo-plugin-sdk/pkg/pluginproto/silo/plugin/v1"
@@ -77,5 +78,25 @@ func TestDiscoverRanksASharedTitleByReleases(t *testing.T) {
 	}
 	if got := resultTitles(resp); len(got) != 3 || resp.GetResults()[0].GetProviderId() != "c" || got[2] != "Hysteria Live" {
 		t.Fatalf("results = %v (first %s)", got, resp.GetResults()[0].GetProviderId())
+	}
+}
+
+// A misspelt title finds the album it nearly spells ahead of titles that
+// only share a word.
+func TestDiscoverForgivesATypo(t *testing.T) {
+	mb := &fakeMB{search: []musicbrainz.ReleaseGroup{
+		group("a", "Almost Definately", "Ekkohaus", "Single", "2010", 1),
+		group("b", "Maybe Maybe", "Someone", "Single", "2020", 1),
+		group("c", "Definitely Maybe", "Oasis", "Album", "1994", 90),
+	}}
+	resp, err := newTestProvider(mb, nil).Search(t.Context(), discoverRequest(t, "Definately Maybe"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.GetResults()[0].GetProviderId() != "c" {
+		t.Fatalf("results = %v", resultTitles(resp))
+	}
+	if q := mb.queries[len(mb.queries)-1]; !strings.Contains(q, "definately~ AND maybe~") {
+		t.Fatalf("query = %s", q)
 	}
 }

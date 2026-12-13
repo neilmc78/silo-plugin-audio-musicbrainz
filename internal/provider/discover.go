@@ -61,7 +61,7 @@ func (p *Provider) discover(ctx context.Context, req *pluginv1.SearchMetadataReq
 		add(Discography(groups))
 	}
 
-	lucene := LuceneQuery(query)
+	lucene := discoverLucene(query)
 	if lucene != "" {
 		groups, err := p.mb.SearchReleaseGroups(ctx, lucene, discoverSearchLimit)
 		if err != nil {
@@ -105,6 +105,7 @@ func RankDiscovered(query string, groups []musicbrainz.ReleaseGroup) []musicbrai
 	type ranked struct {
 		group    musicbrainz.ReleaseGroup
 		strength int
+		close    int
 	}
 	all := make([]ranked, 0, len(groups))
 	for _, g := range groups {
@@ -112,11 +113,12 @@ func RankDiscovered(query string, groups []musicbrainz.ReleaseGroup) []musicbrai
 		if s == matchTitlePrefix {
 			s = matchNone
 		}
-		all = append(all, ranked{group: g, strength: s})
+		all = append(all, ranked{group: g, strength: s, close: closeWords(query, g)})
 	}
 	slices.SortStableFunc(all, func(a, b ranked) int {
 		return cmp.Or(
 			cmp.Compare(b.strength, a.strength),
+			cmp.Compare(b.close, a.close),
 			cmp.Compare(b.group.Count, a.group.Count),
 			cmp.Compare(typeRank(b.group), typeRank(a.group)),
 			cmp.Compare(b.group.Score, a.group.Score),
@@ -127,4 +129,88 @@ func RankDiscovered(query string, groups []musicbrainz.ReleaseGroup) []musicbrai
 		out[i] = r.group
 	}
 	return out
+}
+
+// discoverLucene is LuceneQuery with a typo-tolerant word search added, so
+// "Definately Maybe" still finds "Definitely Maybe".
+func discoverLucene(query string) string {
+	exact := LuceneQuery(query)
+	words := strings.Fields(normalize(query))
+	if exact == "" || len(words) == 0 {
+		return exact
+	}
+	fuzzy := make([]string, len(words))
+	for i, w := range words {
+		if len([]rune(w)) >= 4 {
+			fuzzy[i] = w + "~"
+		} else {
+			fuzzy[i] = w
+		}
+	}
+	return exact + " OR releasegroup:(" + strings.Join(fuzzy, " AND ") + ")"
+}
+
+// closeWords scores how nearly a group's title and credit spell the query:
+// the query words found in them, allowing a typo or two in longer words,
+// less one for each title word the query lacks.
+func closeWords(query string, g musicbrainz.ReleaseGroup) int {
+	title := strings.Fields(normalize(g.Title))
+	have := append(slices.Clone(title), strings.Fields(normalize(g.Credit()))...)
+	score := 0
+	used := make([]bool, len(title))
+	for _, w := range strings.Fields(normalize(query)) {
+		for i, h := range have {
+			if nearWord(w, h) {
+				score += 2
+				if i < len(title) {
+					used[i] = true
+				}
+				break
+			}
+		}
+	}
+	for _, u := range used {
+		if !u {
+			score--
+		}
+	}
+	return score
+}
+
+// nearWord reports whether two words are the same allowing one edit in a
+// word of 4 or more letters and two in one of 8 or more.
+func nearWord(a, b string) bool {
+	if a == b {
+		return true
+	}
+	n := min(len([]rune(a)), len([]rune(b)))
+	allowed := 0
+	switch {
+	case n >= 8:
+		allowed = 2
+	case n >= 4:
+		allowed = 1
+	}
+	return allowed > 0 && editDistance(a, b) <= allowed
+}
+
+func editDistance(a, b string) int {
+	ra, rb := []rune(a), []rune(b)
+	prev := make([]int, len(rb)+1)
+	cur := make([]int, len(rb)+1)
+	for j := range prev {
+		prev[j] = j
+	}
+	for i := 1; i <= len(ra); i++ {
+		cur[0] = i
+		for j := 1; j <= len(rb); j++ {
+			cost := 1
+			if ra[i-1] == rb[j-1] {
+				cost = 0
+			}
+			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+cost)
+		}
+		prev, cur = cur, prev
+	}
+	return prev[len(rb)]
 }
